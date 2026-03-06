@@ -1,0 +1,36 @@
+// Pagination — cursor correctness
+contract paginate {
+    inputs {
+        total_items: Int (total_items >= 0)
+        page_size: Int (page_size > 0)
+        page: Int (page >= 1)
+    }
+
+    outputs {
+        offset: Int
+        limit: Int
+        total_pages: Int
+        has_next: Bool
+        has_prev: Bool
+    }
+
+    ensures {
+        offset == (page - 1) * page_size
+        limit == page_size
+        has_prev == (page > 1)
+        has_next == (page < total_pages)
+        offset >= 0
+    }
+
+    invariants {
+        offset >= 0
+        limit > 0
+        total_pages >= 0
+    }
+
+    edge_cases {
+        "first page": page == 1 implies has_prev == false and offset == 0
+        "empty set": total_items == 0 implies total_pages == 0
+        "single page": total_items <= page_size implies total_pages <= 1
+    }
+}

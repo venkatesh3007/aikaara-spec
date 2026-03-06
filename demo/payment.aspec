@@ -1,0 +1,40 @@
+// Payment processing — the core verification demo
+contract process_payment {
+    inputs {
+        amount: Decimal (amount > 0)
+        currency: Enum[USD, EUR, INR, GBP]
+        fee_rate: Decimal (fee_rate >= 0 and fee_rate < 1)
+    }
+
+    outputs {
+        total: Decimal
+        fee: Decimal
+        net: Decimal
+    }
+
+    requires {
+        amount > 0
+        fee_rate >= 0 and fee_rate < 1
+    }
+
+    ensures {
+        fee == round(amount * fee_rate, 2)
+        net == amount - fee
+        total == amount
+        net > 0
+        fee >= 0
+        net + fee == total
+    }
+
+    invariants {
+        net + fee == total
+        fee >= 0
+        net > 0
+    }
+
+    edge_cases {
+        "zero fee": fee_rate == 0 implies fee == 0 and net == amount
+        "tiny amount": amount == 0.01 implies net > 0
+        "large amount": amount == 1000000 implies net + fee == total
+    }
+}

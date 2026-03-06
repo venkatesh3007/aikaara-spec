@@ -1,0 +1,24 @@
+// Session token lifecycle
+contract create_session {
+    inputs {
+        user_id: String
+        ttl_seconds: Int (ttl_seconds > 0)
+    }
+
+    outputs {
+        token: String
+        expires_at: Int
+        created_at: Int
+    }
+
+    ensures {
+        expires_at == created_at + ttl_seconds
+        expires_at > created_at
+        len(token) > 0
+    }
+
+    edge_cases {
+        "short ttl": ttl_seconds == 1 implies expires_at == created_at + 1
+        "long ttl": ttl_seconds == 86400 implies expires_at == created_at + 86400
+    }
+}

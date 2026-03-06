@@ -1,0 +1,26 @@
+// Money arithmetic — precision and rounding invariants
+contract money_add {
+    inputs {
+        a: Decimal (a >= 0)
+        b: Decimal (b >= 0)
+    }
+
+    outputs {
+        result: Decimal
+    }
+
+    ensures {
+        result == a + b
+        result >= a
+        result >= b
+    }
+
+    invariants {
+        result >= 0
+    }
+
+    edge_cases {
+        "zero plus zero": a == 0 and b == 0 implies result == 0
+        "identity": b == 0 implies result == a
+    }
+}

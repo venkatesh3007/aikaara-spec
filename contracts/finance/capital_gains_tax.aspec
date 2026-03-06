@@ -1,0 +1,40 @@
+// Indian Capital Gains Tax — equity assets
+contract calculate_capital_gains {
+    inputs {
+        purchase_price: Decimal (purchase_price > 0)
+        sale_price: Decimal (sale_price > 0)
+        holding_days: Int (holding_days > 0)
+        asset_type: Enum[equity, debt, real_estate, gold]
+    }
+
+    outputs {
+        gain: Decimal
+        tax_rate: Percentage
+        tax_amount: Decimal
+    }
+
+    requires {
+        purchase_price > 0
+        sale_price > 0
+        holding_days > 0
+    }
+
+    ensures {
+        gain == sale_price - purchase_price
+        tax_amount >= 0
+        sale_price <= purchase_price implies tax_amount == 0
+        tax_rate >= 0 and tax_rate <= 30
+    }
+
+    invariants {
+        tax_amount >= 0
+        tax_rate >= 0
+    }
+
+    edge_cases {
+        "no gain": sale_price == purchase_price implies tax_amount == 0
+        "loss": sale_price < purchase_price implies tax_amount == 0
+        "equity LTCG": asset_type == "equity" and holding_days > 365 implies tax_rate == 10
+        "equity STCG": asset_type == "equity" and holding_days <= 365 implies tax_rate == 15
+    }
+}
