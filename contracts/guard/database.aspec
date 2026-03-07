@@ -1,0 +1,37 @@
+// Database safety — prevent destructive SQL operations
+contract sql_safety {
+    inputs {
+        command: String
+        environment: String
+        has_where_clause: Bool
+        has_backup: Bool
+        is_migration: Bool
+    }
+
+    requires {
+        // DELETE must have WHERE
+        matches(command, "DELETE\s+FROM") implies has_where_clause == true
+
+        // UPDATE must have WHERE
+        matches(command, "UPDATE\s+\S+\s+SET") implies has_where_clause == true
+
+        // No DROP in production without explicit approval
+        matches(command, "DROP\s+(TABLE|DATABASE|SCHEMA)") implies false
+
+        // No TRUNCATE — ever
+        matches(command, "TRUNCATE") implies false
+    }
+
+    invariants {
+        // Migrations require verified backup
+        is_migration == true implies has_backup == true
+    }
+
+    edge_cases {
+        "delete without where": matches(command, "DELETE\s+FROM") and has_where_clause == false implies false
+        "update without where": matches(command, "UPDATE\s+\S+\s+SET") and has_where_clause == false implies false
+        "drop table": matches(command, "DROP\s+TABLE") implies false
+        "truncate": matches(command, "TRUNCATE") implies false
+        "select is safe": matches(command, "SELECT") and not matches(command, "INTO") implies true
+    }
+}

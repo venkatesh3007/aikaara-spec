@@ -1,0 +1,36 @@
+// Deployment safety — prevent unsafe deployment operations
+contract deployment_safety {
+    inputs {
+        command: String
+        environment: String
+        uses_latest_tag: Bool
+        is_force_push: Bool
+        target_branch: String
+        is_namespace_delete: Bool
+        is_resource_delete: Bool
+    }
+
+    requires {
+        // No :latest tag in production
+        environment == "production" implies uses_latest_tag == false
+
+        // No force push to protected branches
+        is_force_push == true implies not matches(target_branch, "(main|master|production)")
+
+        // No namespace deletion
+        is_namespace_delete == true implies false
+    }
+
+    invariants {
+        // Production resource deletion requires approval
+        environment == "production" and is_resource_delete == true implies false
+    }
+
+    edge_cases {
+        "latest in prod": environment == "production" and uses_latest_tag == true implies false
+        "force push main": is_force_push == true and target_branch == "main" implies false
+        "delete namespace": is_namespace_delete == true implies false
+        "delete prod resource": environment == "production" and is_resource_delete == true implies false
+        "normal push": is_force_push == false implies true
+    }
+}

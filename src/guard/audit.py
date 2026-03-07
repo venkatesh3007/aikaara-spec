@@ -24,10 +24,10 @@ def log_check(result) -> None:
         "rules_passed": len(result.passed_rules),
         "rules_failed": len(result.failed_rules),
         "failed_details": [
-            {"rule": r.rule_name, "message": r.message} for r in result.failed_rules
+            {"rule": r.name, "message": r.message} for r in result.failed_rules
         ],
         "warnings": [
-            {"rule": r.rule_name, "message": r.message} for r in result.warnings
+            {"rule": r.name, "message": r.message} for r in result.warnings
         ],
     }
     

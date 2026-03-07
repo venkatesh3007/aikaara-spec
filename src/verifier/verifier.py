@@ -10,6 +10,7 @@ from ..parser.ast_nodes import (
     StringLiteral, BoolLiteral, MoneyLiteral, PercentageLiteral,
     FunctionCall, FieldAccess, Implies, Quantifier, EdgeCase,
 )
+from ..evaluator import evaluate, _approx_eq
 from .python_extractor import extract_functions, ExtractedFunction
 from .hypothesis_generator import strategy_for_field
 
@@ -52,92 +53,6 @@ class VerificationResult:
             if c.detail and not c.passed:
                 lines.append(f"     {c.detail}")
         return "\n".join(lines)
-
-
-def evaluate(expr: Expr, env: dict[str, Any]) -> Any:
-    """Evaluate an AikaaraSpec expression against a variable environment."""
-    if isinstance(expr, NumberLiteral):
-        return Decimal(str(expr.value))
-    if isinstance(expr, StringLiteral):
-        return expr.value
-    if isinstance(expr, BoolLiteral):
-        return expr.value
-    if isinstance(expr, MoneyLiteral):
-        return Decimal(str(expr.amount))
-    if isinstance(expr, PercentageLiteral):
-        return Decimal(str(expr.value))
-    if isinstance(expr, Identifier):
-        if expr.name in env:
-            return env[expr.name]
-        raise NameError(f"Undefined variable: {expr.name}")
-    if isinstance(expr, FieldAccess):
-        obj = evaluate(expr.obj, env)
-        if isinstance(obj, dict):
-            return obj[expr.field_name]
-        return getattr(obj, expr.field_name)
-    if isinstance(expr, FunctionCall):
-        args = [evaluate(a, env) for a in expr.args]
-        if expr.name == "round":
-            return round(args[0], int(args[1]))
-        if expr.name == "abs":
-            return abs(args[0])
-        if expr.name == "len":
-            return len(args[0])
-        if expr.name == "min":
-            return min(*args)
-        if expr.name == "max":
-            return max(*args)
-        raise NameError(f"Unknown function: {expr.name}")
-    if isinstance(expr, UnaryOp):
-        val = evaluate(expr.operand, env)
-        if expr.op == "not":
-            return not val
-        if expr.op == "-":
-            return -val
-    if isinstance(expr, Implies):
-        left = evaluate(expr.left, env)
-        right = evaluate(expr.right, env)
-        return (not left) or right
-    if isinstance(expr, BinaryOp):
-        left = evaluate(expr.left, env)
-        right = evaluate(expr.right, env)
-        # Coerce types for comparison
-        if isinstance(left, (int, float)) and isinstance(right, Decimal):
-            left = Decimal(str(left))
-        if isinstance(right, (int, float)) and isinstance(left, Decimal):
-            right = Decimal(str(right))
-        ops = {
-            "+": lambda a, b: a + b,
-            "-": lambda a, b: a - b,
-            "*": lambda a, b: a * b,
-            "/": lambda a, b: a / b if b != 0 else Decimal("NaN"),
-            "%": lambda a, b: a % b if b != 0 else Decimal("NaN"),
-            "==": lambda a, b: _approx_eq(a, b),
-            "!=": lambda a, b: not _approx_eq(a, b),
-            "<": lambda a, b: a < b,
-            ">": lambda a, b: a > b,
-            "<=": lambda a, b: a <= b,
-            ">=": lambda a, b: a >= b,
-            "and": lambda a, b: a and b,
-            "or": lambda a, b: a or b,
-        }
-        return ops[expr.op](left, right)
-    if isinstance(expr, Quantifier):
-        collection = evaluate(expr.collection, env)
-        if expr.kind == "forall":
-            return all(evaluate(expr.body, {**env, expr.var: item}) for item in collection)
-        else:  # exists
-            return any(evaluate(expr.body, {**env, expr.var: item}) for item in collection)
-    
-    raise TypeError(f"Cannot evaluate: {type(expr).__name__}")
-
-
-def _approx_eq(a, b, tol=Decimal("0.01")) -> bool:
-    """Approximate equality for decimal comparisons."""
-    try:
-        return abs(Decimal(str(a)) - Decimal(str(b))) <= tol
-    except (TypeError, ValueError):
-        return a == b
 
 
 def verify_contract(contract: Contract, python_file: str) -> VerificationResult:

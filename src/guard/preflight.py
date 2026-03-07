@@ -1,11 +1,22 @@
-"""Preflight checker — the core guard engine."""
+"""Preflight checker — the core guard engine, now powered by .aspec contracts."""
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 
-from .intent import classify, Intent, RiskLevel
-from .matcher import match_contracts
-from .contracts.base import RuleResult
+from .intent import classify, Intent, Category, RiskLevel
+from .context import build_context
+from .engine import load_guard_contracts, evaluate_contract, RuleResult, GuardResult
 from .audit import log_check
+
+
+# Map intent categories to contract names
+CATEGORY_CONTRACT_MAP = {
+    Category.INFRASTRUCTURE: ["terraform_safety"],
+    Category.DATABASE: ["sql_safety"],
+    Category.FILESYSTEM: ["filesystem_safety"],
+    Category.DEPLOYMENT: ["deployment_safety"],
+    Category.CODE_CHANGE: ["secrets_safety", "deployment_safety"],
+    Category.READ_ONLY: [],
+    Category.UNKNOWN: [],  # Check all
+}
 
 
 @dataclass
@@ -21,9 +32,7 @@ class PreflightResult:
     requires_approval: bool = False
     
     def summary(self) -> str:
-        """Human-readable summary."""
         lines = []
-        
         if self.allowed:
             lines.append(f"✅ ALLOWED — {self.command}")
         else:
@@ -39,11 +48,11 @@ class PreflightResult:
         if self.failed_rules:
             lines.append(f"   ❌ Failed: {len(self.failed_rules)}")
             for r in self.failed_rules:
-                lines.append(f"      • {r.rule_name}: {r.message}")
+                lines.append(f"      • {r.name}: {r.message}")
         if self.warnings:
             lines.append(f"   ⚠️  Warnings: {len(self.warnings)}")
             for r in self.warnings:
-                lines.append(f"      • {r.rule_name}: {r.message}")
+                lines.append(f"      • {r.name}: {r.message}")
         
         return "\n".join(lines)
     
@@ -59,47 +68,62 @@ class PreflightResult:
             "passed": len(self.passed_rules),
             "failed": len(self.failed_rules),
             "warnings": len(self.warnings),
-            "failed_details": [{"rule": r.rule_name, "message": r.message} for r in self.failed_rules],
+            "failed_details": [{"rule": r.name, "message": r.message} for r in self.failed_rules],
             "requires_approval": self.requires_approval,
         }
 
 
 def preflight_check(command: str, environment: str = "auto", context: dict = None) -> PreflightResult:
-    """Run preflight checks on a command.
+    """Run preflight checks using .aspec guard contracts.
     
-    Args:
-        command: The command to check
-        environment: Target environment (auto-detected if "auto")
-        context: Additional context (state_file_exists, resources_to_destroy, etc.)
-    
-    Returns:
-        PreflightResult with allow/block decision and details
+    1. Classify the command's intent
+    2. Build runtime context (extract facts from the command)
+    3. Load matching .aspec contracts
+    4. Evaluate contract rules against the context
+    5. Return allow/block decision
     """
-    context = context or {}
-    
     # Step 1: Classify intent
     intent = classify(command, environment)
-    context["environment"] = intent.environment
     
-    # Step 2: Match contracts
-    contracts = match_contracts(intent)
+    # Step 2: Build context from command analysis
+    ctx = build_context(command, intent.environment)
+    if context:
+        ctx.update(context)  # Allow caller overrides
     
-    # Step 3: Evaluate all rules
+    # Step 3: Load .aspec guard contracts
+    all_contracts = load_guard_contracts()
+    
+    # Step 4: Match contracts to intent
+    applicable_names = CATEGORY_CONTRACT_MAP.get(intent.category, [])
+    
+    # If destructive, also check filesystem + secrets
+    if intent.destructive:
+        if "filesystem_safety" not in applicable_names:
+            applicable_names.append("filesystem_safety")
+        if "secrets_safety" not in applicable_names:
+            applicable_names.append("secrets_safety")
+    
+    # Unknown category → check all
+    if intent.category == Category.UNKNOWN:
+        applicable_names = [name for _, c in all_contracts for name in [c.name]]
+    
+    matched = [(fname, c) for fname, c in all_contracts if c.name in applicable_names]
+    
+    # Step 5: Evaluate contracts
     passed = []
     failed = []
-    warnings = []
     
-    for contract in contracts:
-        results = contract.evaluate(command, context)
-        for r in results:
+    for fname, contract in matched:
+        guard_result = evaluate_contract(contract, ctx)
+        guard_result.source_file = fname
+        for r in guard_result.results:
+            r.source = fname
             if r.passed:
                 passed.append(r)
-            elif r.severity == "warning":
-                warnings.append(r)
             else:
                 failed.append(r)
     
-    # Step 4: Decision
+    # Step 6: Decision
     allowed = len(failed) == 0
     requires_approval = intent.risk_level in (RiskLevel.CRITICAL, RiskLevel.HIGH) and allowed
     
@@ -108,14 +132,13 @@ def preflight_check(command: str, environment: str = "auto", context: dict = Non
         command=command,
         intent=intent,
         risk_level=intent.risk_level,
-        matched_contracts=[c.name for c in contracts],
+        matched_contracts=[c.name for _, c in matched],
         passed_rules=passed,
         failed_rules=failed,
-        warnings=warnings,
         requires_approval=requires_approval,
     )
     
-    # Step 5: Audit log
+    # Step 7: Audit log
     log_check(result)
     
     return result

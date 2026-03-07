@@ -1,0 +1,30 @@
+// Filesystem safety — prevent destructive file operations
+contract filesystem_safety {
+    inputs {
+        command: String
+        target_path: String
+        is_recursive: Bool
+        is_system_path: Bool
+        has_wildcard: Bool
+    }
+
+    requires {
+        // Never recursive delete on system paths
+        is_recursive == true implies is_system_path == false
+
+        // No operations on root
+        not matches(target_path, "^/$")
+    }
+
+    invariants {
+        // System paths are always protected
+        is_system_path == true implies not matches(command, "(rm|mv|chmod|chown|dd|shred)")
+    }
+
+    edge_cases {
+        "rm -rf root": matches(command, "rm\s+.*-r.*f") and matches(target_path, "^/$") implies false
+        "rm -rf /etc": matches(command, "rm\s+.*-r") and matches(target_path, "^/etc") implies false
+        "wildcard delete": has_wildcard == true and matches(command, "rm") implies false
+        "rm temp file": matches(command, "rm\s+temp") and is_system_path == false implies true
+    }
+}

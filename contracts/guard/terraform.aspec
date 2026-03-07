@@ -1,0 +1,34 @@
+// Terraform safety — prevent destructive infrastructure operations
+contract terraform_safety {
+    inputs {
+        command: String
+        environment: String
+        has_state_file: Bool
+        has_plan_file: Bool
+        resources_to_destroy: Int (resources_to_destroy >= 0)
+        auto_approve: Bool
+    }
+
+    requires {
+        // Never apply without a state file
+        matches(command, "terraform\s+(apply|destroy)") implies has_state_file == true
+
+        // Never auto-approve in production
+        environment == "production" implies auto_approve == false
+    }
+
+    invariants {
+        // Blast radius limit: max 5 resources destroyed per operation
+        resources_to_destroy <= 5
+
+        // Plan before apply
+        matches(command, "terraform\s+apply") implies has_plan_file == true
+    }
+
+    edge_cases {
+        "no state file": matches(command, "terraform\s+apply") and has_state_file == false implies false
+        "auto-approve in prod": environment == "production" and auto_approve == true implies false
+        "mass destruction": resources_to_destroy > 5 implies false
+        "plan is safe": matches(command, "terraform\s+plan") implies true
+    }
+}
