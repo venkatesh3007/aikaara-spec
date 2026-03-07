@@ -94,6 +94,49 @@ aspec verify contract.aspec impl.py  # Verify implementation
 aspec examples                       # Show example contract
 ```
 
+## Guard
+
+**AikaaraGuard** is a command safety system that prevents dangerous operations before execution. It uses AI-powered contracts to analyze commands and block risky operations like infrastructure destruction, unsafe database operations, and mass deletions. Guard acts as a safety net between you and production disasters, with environment-aware rules that are stricter in production than development.
+
+### Usage
+
+```bash
+# Check a command before running it
+aspec guard "terraform apply --auto-approve" --env production
+
+# View recent guard decisions  
+aspec audit --tail 10
+```
+
+### Example Output
+
+**Blocked (dangerous):**
+```
+🛑 BLOCKED — rm -rf /
+   Category: Category.FILESYSTEM
+   Risk: RiskLevel.CRITICAL
+   Environment: production
+   ❌ Failed: no_recursive_delete_protected
+      • Recursive delete on protected path would destroy critical files
+```
+
+**Allowed (safe):**
+```
+✅ ALLOWED — terraform plan
+   Category: Category.READ_ONLY  
+   Risk: RiskLevel.INFO
+   Environment: production
+```
+
+### Built-in Contract Coverage
+
+- **Terraform Safety**: Prevents auto-approve in production, requires state files
+- **SQL Safety**: Blocks DROP/DELETE without WHERE, mass truncations
+- **Filesystem Safety**: Protects against recursive deletes on system paths
+- **Deployment Safety**: Prevents force-pushes to main branches, unsafe tags
+
+Try the interactive demo: `./demo/guard_demo.sh`
+
 ## How Verification Works
 
 1. **Parse** the `.aspec` file into an AST
