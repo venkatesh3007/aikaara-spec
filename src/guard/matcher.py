@@ -9,9 +9,9 @@ CATEGORY_MAP = {
     Category.DATABASE: ["database"],
     Category.FILESYSTEM: ["filesystem"],
     Category.DEPLOYMENT: ["deployment"],
-    Category.CODE_CHANGE: ["deployment"],  # code changes may trigger deploy rules
+    Category.CODE_CHANGE: ["deployment", "secrets"],  # code changes may trigger deploy rules and secrets detection
     Category.READ_ONLY: [],  # no contracts for reads
-    Category.UNKNOWN: ["infrastructure", "database", "filesystem", "deployment"],  # check all
+    Category.UNKNOWN: ["infrastructure", "database", "filesystem", "deployment", "secrets"],  # check all
 }
 
 

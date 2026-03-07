@@ -164,6 +164,39 @@ class TestPreflightChecker:
         # This checks via command content
         result2 = preflight_check("docker run myapp:latest", "production")
         assert result2.allowed is False
+    
+    def test_hardcoded_api_key_in_echo_blocked(self):
+        result = preflight_check('echo "API_KEY=sk-abc123" >> config.py', "production")
+        assert result.allowed is False
+        assert any("secret" in r.message.lower() for r in result.failed_rules)
+    
+    def test_env_file_git_add_blocked(self):
+        result = preflight_check("git add .env", "production")
+        assert result.allowed is False
+        assert any("env" in r.message.lower() for r in result.failed_rules)
+    
+    def test_hardcoded_password_blocked(self):
+        result = preflight_check("echo 'password = \"hunter2\"' >> app.py", "production")
+        assert result.allowed is False
+        assert any("password" in r.message.lower() for r in result.failed_rules)
+    
+    def test_aws_key_in_command_blocked(self):
+        result = preflight_check("export AWS_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE", "production")
+        assert result.allowed is False
+        assert any("aws" in r.message.lower() for r in result.failed_rules)
+    
+    def test_private_key_in_command_blocked(self):
+        result = preflight_check("echo '-----BEGIN RSA PRIVATE KEY-----' > key.pem", "dev")
+        assert result.allowed is False
+        assert any("private key" in r.message.lower() for r in result.failed_rules)
+    
+    def test_normal_code_change_allowed(self):
+        result = preflight_check("git add src/main.py", "production")
+        assert result.allowed is True
+    
+    def test_normal_echo_allowed(self):
+        result = preflight_check("echo 'Hello World' > greeting.txt", "production")
+        assert result.allowed is True
 
 
 # --- Audit Tests ---
