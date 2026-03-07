@@ -40,8 +40,6 @@ def parse_cmd(specfile):
         click.echo(f"❌ Parse error: {e}", err=True)
         sys.exit(1)
 
-
-# Register with correct CLI name
 main.add_command(parse_cmd, name="parse")
 
 
@@ -115,6 +113,64 @@ contract process_payment {
     }
 }'''
     click.echo(example)
+
+
+# --- Guard commands ---
+
+@main.command()
+@click.argument("command_str")
+@click.option("--env", default="auto", help="Environment: production, staging, dev, auto")
+@click.option("--dry-run", is_flag=True, help="Show what would happen without logging")
+def guard(command_str, env, dry_run):
+    """Check a command against guard contracts before execution.
+    
+    Examples:
+    
+        aspec guard "terraform apply"
+        
+        aspec guard "DROP TABLE users" --env production
+        
+        aspec guard "rm -rf /tmp/cache" --dry-run
+    """
+    from .guard import guard as run_guard
+    from .guard.audit import clear_audit as _clear
+    
+    if dry_run:
+        # Temporarily prevent audit logging
+        import os
+        os.environ["AIKAARA_AUDIT_DIR"] = "/dev/null"
+    
+    result = run_guard(command_str, environment=env)
+    click.echo(result.summary())
+    
+    if not result.allowed:
+        sys.exit(1)
+
+
+@main.command()
+@click.option("--tail", default=20, help="Number of recent entries to show")
+@click.option("--json-output", "json_out", is_flag=True, help="Output as JSON")
+def audit(tail, json_out):
+    """Show recent guard audit log entries."""
+    from .guard.audit import read_audit
+    
+    entries = read_audit(limit=tail)
+    if not entries:
+        click.echo("No audit entries found.")
+        return
+    
+    if json_out:
+        for entry in entries:
+            click.echo(json.dumps(entry))
+        return
+    
+    for entry in entries:
+        decision = "✅ ALLOWED" if entry["decision"] == "ALLOWED" else "🛑 BLOCKED"
+        ts = entry.get("timestamp", "")[:19]
+        click.echo(f"  {ts}  {decision}  [{entry.get('risk_level', '?')}]  {entry.get('command', '?')}")
+        if entry.get("failed_details"):
+            for f in entry["failed_details"]:
+                click.echo(f"    ❌ {f['rule']}: {f['message']}")
 
 
 if __name__ == "__main__":
