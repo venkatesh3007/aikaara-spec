@@ -1,4 +1,3 @@
-<<<<<<< Updated upstream
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -6,8 +5,5 @@ __pycache__/
 *.egg-info/
 dist/
 build/
-
-=======
-# Created by venv; see https://docs.python.org/3/library/venv.html
-*
->>>>>>> Stashed changes
+.venv/
+venv/

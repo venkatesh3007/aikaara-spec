@@ -13,6 +13,7 @@ from ..parser.ast_nodes import (
 from ..evaluator import evaluate, _approx_eq
 from .python_extractor import extract_functions, ExtractedFunction
 from .hypothesis_generator import strategy_for_field
+from .source_scan import scan_python_source
 
 
 @dataclass
@@ -57,6 +58,9 @@ class VerificationResult:
 
 def verify_contract(contract: Contract, python_file: str) -> VerificationResult:
     """Verify a Python implementation against an AikaaraSpec contract."""
+    if _is_static_source_contract(contract):
+        return _verify_static_source_contract(contract, python_file)
+
     functions = extract_functions(python_file)
     
     # Find matching function (same name as contract)
@@ -105,6 +109,44 @@ def verify_contract(contract: Contract, python_file: str) -> VerificationResult:
         result.checks.append(check)
     
     return result
+
+
+def _is_static_source_contract(contract: Contract) -> bool:
+    input_names = {field.name for field in contract.inputs}
+    return "source_text" in input_names or "violation_count" in input_names
+
+
+
+def _verify_static_source_contract(contract: Contract, python_file: str) -> VerificationResult:
+    env = scan_python_source(python_file)
+    result = VerificationResult(contract_name=contract.name, function_name="<source-scan>")
+
+    for i, req_expr in enumerate(contract.requires):
+        result.checks.append(_verify_static_expr(f"requires[{i}]", req_expr, env))
+    for i, ensures_expr in enumerate(contract.ensures):
+        result.checks.append(_verify_static_expr(f"ensures[{i}]", ensures_expr, env))
+    for i, inv_expr in enumerate(contract.invariants):
+        result.checks.append(_verify_static_expr(f"invariant[{i}]", inv_expr, env))
+    for ec in contract.edge_cases:
+        result.checks.append(_verify_static_expr(f"edge_case[{ec.name}]", ec.expr, env))
+
+    return result
+
+
+
+def _verify_static_expr(name: str, expr: Expr, env: dict) -> CheckResult:
+    try:
+        val = evaluate(expr, env)
+        if val is True:
+            return CheckResult(name, True)
+        if val is False:
+            details = {k: v for k, v in env.items() if k != "source_text"}
+            return CheckResult(name, False, f"Property violated | context={details}")
+        return CheckResult(name, True)
+    except Exception as e:
+        details = {k: v for k, v in env.items() if k != "source_text"}
+        return CheckResult(name, False, f"Evaluation error: {e} | context={details}")
+
 
 
 def _verify_property(
